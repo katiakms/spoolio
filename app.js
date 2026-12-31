@@ -133,16 +133,22 @@ authForm.addEventListener("submit", async (event) => {
   const email = String(values.get("email") || "").trim();
   const password = String(values.get("password") || "");
   const submit = document.getElementById("auth-submit");
+  const toggle = document.getElementById("auth-toggle");
+  const isCreatingAccount = creatingAccount;
   submit.disabled = true;
-  setAuthStatus("");
+  toggle.disabled = true;
+  submit.textContent = isCreatingAccount ? "Criando conta..." : "Entrando...";
+  setAuthStatus(isCreatingAccount ? "Criando sua conta..." : "Validando seu login...");
   try {
-    if (creatingAccount) await createUserWithEmailAndPassword(auth, email, password);
+    if (isCreatingAccount) await createUserWithEmailAndPassword(auth, email, password);
     else await signInWithEmailAndPassword(auth, email, password);
   } catch (error) {
     console.error("Falha na autenticação do Firebase.", error);
     setAuthStatus(friendlyAuthError(error));
   } finally {
     submit.disabled = false;
+    toggle.disabled = false;
+    submit.textContent = isCreatingAccount ? "Criar conta" : "Entrar";
   }
 });
 
@@ -183,6 +189,7 @@ if (auth) {
       if (currentUser?.uid !== user.uid) return;
       document.getElementById("profile-email").textContent = user.email || "";
       render();
+      setAuthStatus("");
       authScreen.hidden = true;
       document.querySelector(".app-shell").hidden = false;
     } catch (error) {
