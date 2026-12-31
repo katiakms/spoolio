@@ -37,7 +37,7 @@ if (hasFirebaseConfig) {
   firebaseSetup.hidden = true;
   authForm.hidden = false;
 } else {
-  setAuthStatus("A configuração do Firebase está incompleta. Preencha firebase-config.js e siga FIREBASE.md.");
+  setAuthStatus("A configuração do Firebase está incompleta. Confira firebase-config.js.");
 }
 
 function setAuthStatus(message) {
