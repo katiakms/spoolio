@@ -41,7 +41,7 @@ button { cursor: pointer; }
 .main-content { max-width: 1540px; min-height: 100vh; margin-left: 244px; padding: 0 48px; }
 .topbar { display: flex; align-items: center; justify-content: space-between; height: 76px; border-bottom: 1px solid var(--line); }
 .breadcrumb { display: flex; align-items: center; gap: 10px; color: #919993; font-size: 12px; }.breadcrumb strong { color: #455149; font-weight: 600; }.crumb-separator { color: #c3c9c4; }
-.topbar-right { display: flex; align-items: center; gap: 21px; }.today-label { color: #87918a; font-size: 12px; }
+.topbar-right { display: flex; align-items: center; gap: 21px; }
 .button { display: inline-flex; min-height: 43px; align-items: center; justify-content: center; gap: 9px; padding: 0 16px; border: 1px solid transparent; border-radius: 7px; font-size: 12px; font-weight: 700; transition: all .15s ease; }
 .button-primary { background: var(--green); color: #fff; }.button-primary:hover { background: var(--green-dark); }
 .button-small { min-height: 37px; padding: 0 13px; font-size: 11px; }

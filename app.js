@@ -166,7 +166,7 @@ authForm.addEventListener("submit", async (event) => {
 
 document.getElementById("auth-toggle").addEventListener("click", () => {
   creatingAccount = !creatingAccount;
-  document.getElementById("auth-title").textContent = creatingAccount ? "Crie sua conta" : "Entre no seu ateliê";
+  document.getElementById("auth-title").textContent = creatingAccount ? "Crie sua conta" : "Entre na sua oficina";
   document.getElementById("auth-description").textContent = creatingAccount
     ? "Sua conta salva seus materiais e impressões."
     : "Acesse suas impressões e materiais salvos.";
@@ -225,12 +225,8 @@ function dateLabel(value) {
   return Number.isNaN(date.getTime()) ? "—" : dateFormat.format(date);
 }
 function gramsLabel(grams) { return `${numberFormat.format(grams)} g`; }
+function filamentDetails(filament) { return [filament.brand, filament.notes].filter(Boolean).join(" · "); }
 function findFilament(id) { return data.filaments.find((item) => item.id === id); }
-function setToday() {
-  const now = new Date();
-  document.getElementById("today-label").textContent = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short", year: "numeric" }).format(now);
-}
-
 function showToast(message) {
   const toast = document.getElementById("toast");
   toast.textContent = message;
@@ -249,9 +245,9 @@ function filamentRows(filaments) {
     const weight = Number(filament.weightKg) || 0;
     const costPerGram = Number(filament.price) / weight / 1000;
     return `<tr>
-      <td><div class="table-primary"><span class="material-chip">${escapeHtml((filament.name || "?").trim().charAt(0).toUpperCase())}</span><div><strong>${escapeHtml(filament.name)}</strong><small>${escapeHtml(filament.brand)}</small></div></div></td>
+      <td><div class="table-primary"><span class="material-chip">${escapeHtml((filament.name || "?").trim().charAt(0).toUpperCase())}</span><div><strong>${escapeHtml(filament.name)}</strong>      <small>${escapeHtml(filamentDetails(filament))}</small></div></div></td>
       <td><span class="stock-pill ${remaining < 0.1 ? "low" : ""}">${numberFormat.format(remaining)} kg</span></td>
-      <td>${money(costPerGram)}/g</td><td>${money(filament.price)}</td><td>${dateLabel(filament.date)}</td>
+            <td>${money(costPerGram)}/g</td><td>${money(filament.price)}</td><td>${filament.date ? dateLabel(filament.date) : "DD/MM/YYYY"}</td>
       <td><button class="table-action" data-delete-filament="${escapeHtml(filament.id)}" aria-label="Excluir ${escapeHtml(filament.name)}">Excluir</button></td>
     </tr>`;
   }).join("");
@@ -262,7 +258,7 @@ function overviewFilamentRows(filaments) {
     const remaining = Number(filament.remainingKg) || 0;
     const costPerGram = Number(filament.price) / (Number(filament.weightKg) * 1000);
     return `<tr>
-      <td><div class="table-primary"><span class="material-chip">${escapeHtml((filament.name || "?").trim().charAt(0).toUpperCase())}</span><div><strong>${escapeHtml(filament.name)}</strong><small>${escapeHtml(filament.brand)}</small></div></div></td>
+      <td><div class="table-primary"><span class="material-chip">${escapeHtml((filament.name || "?").trim().charAt(0).toUpperCase())}</span><div><strong>${escapeHtml(filament.name)}</strong>      <small>${escapeHtml(filamentDetails(filament))}</small></div></div></td>
       <td><span class="stock-pill ${remaining < 0.1 ? "low" : ""}">${numberFormat.format(remaining)} kg</span></td>
       <td>${money(costPerGram)}/g</td>
     </tr>`;
@@ -382,7 +378,7 @@ function populateFilaments() {
   const previous = select.value;
   const available = data.filaments.filter((item) => Number(item.remainingKg) > 0);
   select.innerHTML = available.length
-    ? `<option value="">Selecione um filamento</option>${available.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} — ${numberFormat.format(item.remainingKg)} kg</option>`).join("")}`
+    ? `<option value="">Selecione um filamento</option>${available.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}${item.notes ? ` (${escapeHtml(item.notes)})` : ""} — ${numberFormat.format(item.remainingKg)} kg</option>`).join("")}`
     : `<option value="">Cadastre um filamento com estoque disponível</option>`;
   if (available.some((item) => item.id === previous)) select.value = previous;
   document.getElementById("save-print").disabled = available.length === 0;
@@ -446,9 +442,8 @@ function updatePrintPreview() {
 function openFilamentModal() {
   const form = document.getElementById("filament-form");
   form.reset();
-  form.elements.date.value = new Date().toISOString().slice(0, 10);
   document.getElementById("filament-modal").showModal();
-  form.elements.name.focus();
+  form.elements.type.focus();
 }
 function openPrintModal() {
   if (!data.filaments.some((item) => Number(item.remainingKg) > 0)) {
@@ -494,16 +489,21 @@ document.getElementById("filament-form").addEventListener("submit", async (event
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
   const values = new FormData(form);
+  const type = String(values.get("type"));
+  const color = String(values.get("color")).trim();
   const filament = {
     id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    name: String(values.get("name")).trim(),
+    name: `${type} ${color}`,
+    type,
+    color,
     brand: String(values.get("brand")).trim(),
     date: String(values.get("date")),
+    notes: String(values.get("notes")).trim(),
     weightKg: Number(values.get("weight")),
     remainingKg: Number(values.get("weight")),
     price: Number(values.get("price"))
   };
-  if (!filament.name || !filament.brand || filament.weightKg <= 0 || filament.price <= 0) return;
+  if (!type || !color || !filament.brand || filament.weightKg <= 0 || filament.price <= 0) return;
   data.filaments.push(filament);
   if (await saveData(form.querySelector('[type="submit"]'))) {
     render();
@@ -626,5 +626,3 @@ document.querySelectorAll("dialog").forEach((dialog) => {
     if (event.target === dialog) dialog.close();
   });
 });
-
-setToday();
