@@ -1,4 +1,8 @@
-const STORAGE_KEY = "spoolio-data-v1";
+import { createUserWithEmailAndPassword, getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { collection, doc, getDoc, getDocs, getFirestore, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import firebaseConfig from "./firebase-config.js";
+
 const DEFAULTS = {
   energyPrice: 0.9,
   powerWatts: 150,
@@ -8,38 +12,186 @@ const DEFAULTS = {
   wastePercent: 5
 };
 const emptyData = () => ({ filaments: [], prints: [], settings: { ...DEFAULTS } });
-let data = loadData();
+const cloneData = (value) => JSON.parse(JSON.stringify(value));
+const authScreen = document.getElementById("auth-screen");
+const authForm = document.getElementById("auth-form");
+const authStatus = document.getElementById("auth-status");
+const firebaseSetup = document.getElementById("firebase-setup");
+const hasFirebaseConfig = ["apiKey", "authDomain", "projectId", "appId"].every((key) => typeof firebaseConfig[key] === "string" && firebaseConfig[key].trim());
+let auth = null;
+let db = null;
+let data = emptyData();
+let currentUser = null;
+let creatingAccount = false;
+const persistedByUser = new Map();
+const saveQueues = new Map();
 let toastTimer;
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const numberFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 const dateFormat = new Intl.DateTimeFormat("pt-BR");
 
-function loadData() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (!saved) return emptyData();
-    const parsed = JSON.parse(saved);
-    if (!parsed || !Array.isArray(parsed.filaments) || !Array.isArray(parsed.prints)) throw new Error("Formato de dados inválido.");
-    return {
-      filaments: parsed.filaments,
-      prints: parsed.prints,
-      settings: { ...DEFAULTS, ...(parsed.settings || {}) }
-    };
-  } catch (error) {
-    console.error("Não foi possível carregar os dados do Spoolio.", error);
-    return emptyData();
-  }
+if (hasFirebaseConfig) {
+  const firebaseApp = initializeApp(firebaseConfig);
+  auth = getAuth(firebaseApp);
+  db = getFirestore(firebaseApp);
+  firebaseSetup.hidden = true;
+  authForm.hidden = false;
+} else {
+  setAuthStatus("A configuração do Firebase está incompleta. Preencha firebase-config.js e siga FIREBASE.md.");
 }
 
-function saveData() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch (error) {
-    console.error("Não foi possível salvar os dados do Spoolio.", error);
-    showToast("Não foi possível salvar. Verifique o espaço disponível no navegador.");
+function setAuthStatus(message) {
+  authStatus.textContent = message;
+}
+
+function friendlyAuthError(error) {
+  const messages = {
+    "auth/email-already-in-use": "Este e-mail já está cadastrado. Entre na sua conta.",
+    "auth/invalid-credential": "E-mail ou senha incorretos.",
+    "auth/invalid-email": "Informe um e-mail válido.",
+    "auth/network-request-failed": "Sem conexão. Verifique a internet e tente novamente.",
+    "auth/operation-not-allowed": "Ative o provedor E-mail/senha em Authentication no Firebase.",
+    "auth/too-many-requests": "Muitas tentativas. Aguarde um pouco e tente novamente.",
+    "auth/weak-password": "A senha precisa ter pelo menos 6 caracteres."
+  };
+  return messages[error.code] || `Não foi possível autenticar. (${error.code || "erro desconhecido"})`;
+}
+
+async function loadUserData(user) {
+  const userPath = ["users", user.uid];
+  const [filamentsSnapshot, printsSnapshot, settingsSnapshot] = await Promise.all([
+    getDocs(collection(db, ...userPath, "filaments")),
+    getDocs(collection(db, ...userPath, "prints")),
+    getDoc(doc(db, ...userPath, "settings", "current"))
+  ]);
+  const loaded = {
+    filaments: filamentsSnapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
+    prints: printsSnapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
+    settings: { ...DEFAULTS, ...(settingsSnapshot.exists() ? settingsSnapshot.data() : {}) }
+  };
+  data = loaded;
+  persistedByUser.set(user.uid, cloneData(loaded));
+}
+
+async function persistSnapshot(uid, snapshot) {
+  const previous = persistedByUser.get(uid) || emptyData();
+  const operations = [];
+  for (const key of ["filaments", "prints"]) {
+    const collectionRef = collection(db, "users", uid, key);
+    const oldItems = new Map(previous[key].map((item) => [item.id, item]));
+    const newItems = new Map(snapshot[key].map((item) => [item.id, item]));
+    for (const [id, item] of newItems) {
+      if (JSON.stringify(item) !== JSON.stringify(oldItems.get(id))) {
+        operations.push({ ref: doc(collectionRef, id), value: item });
+      }
+    }
+    for (const id of oldItems.keys()) {
+      if (!newItems.has(id)) operations.push({ ref: doc(collectionRef, id), value: null });
+    }
+  }
+  if (JSON.stringify(snapshot.settings) !== JSON.stringify(previous.settings)) {
+    operations.push({ ref: doc(db, "users", uid, "settings", "current"), value: snapshot.settings });
+  }
+  for (let index = 0; index < operations.length; index += 450) {
+    const batch = writeBatch(db);
+    operations.slice(index, index + 450).forEach(({ ref, value }) => {
+      if (value === null) batch.delete(ref);
+      else batch.set(ref, value);
+    });
+    await batch.commit();
+  }
+  persistedByUser.set(uid, cloneData(snapshot));
+}
+
+async function saveData(submitButton) {
+  if (!currentUser) {
+    showToast("Entre na sua conta antes de salvar.");
     return false;
   }
+  if (submitButton) submitButton.disabled = true;
+  const uid = currentUser.uid;
+  const snapshot = cloneData(data);
+  const previousSave = saveQueues.get(uid) || Promise.resolve();
+  const save = previousSave.then(() => persistSnapshot(uid, snapshot));
+  saveQueues.set(uid, save.then(() => undefined, () => undefined));
+  try {
+    await save;
+  } catch (error) {
+    console.error("Não foi possível salvar os dados no Firebase.", error);
+    showToast("Não foi possível salvar no Firebase. Verifique a conexão e as regras do Firestore.");
+    return false;
+  } finally {
+    if (submitButton) submitButton.disabled = false;
+  }
   return true;
+}
+
+authForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!auth || !authForm.reportValidity()) return;
+  const values = new FormData(authForm);
+  const email = String(values.get("email") || "").trim();
+  const password = String(values.get("password") || "");
+  const submit = document.getElementById("auth-submit");
+  submit.disabled = true;
+  setAuthStatus("");
+  try {
+    if (creatingAccount) await createUserWithEmailAndPassword(auth, email, password);
+    else await signInWithEmailAndPassword(auth, email, password);
+  } catch (error) {
+    console.error("Falha na autenticação do Firebase.", error);
+    setAuthStatus(friendlyAuthError(error));
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+document.getElementById("auth-toggle").addEventListener("click", () => {
+  creatingAccount = !creatingAccount;
+  document.getElementById("auth-title").textContent = creatingAccount ? "Crie sua conta" : "Entre no seu ateliê";
+  document.getElementById("auth-description").textContent = creatingAccount
+    ? "Sua conta salva seus materiais e impressões."
+    : "Acesse suas impressões e materiais salvos.";
+  document.getElementById("auth-submit").textContent = creatingAccount ? "Criar conta" : "Entrar";
+  document.getElementById("auth-toggle").textContent = creatingAccount ? "Já tenho uma conta" : "Criar uma conta";
+  authForm.elements.password.autocomplete = creatingAccount ? "new-password" : "current-password";
+  setAuthStatus("");
+});
+
+document.getElementById("sign-out").addEventListener("click", async () => {
+  try {
+    await signOut(auth);
+  } catch (error) {
+    console.error("Não foi possível sair da conta Firebase.", error);
+    showToast("Não foi possível sair da conta. Tente novamente.");
+  }
+});
+
+if (auth) {
+  onAuthStateChanged(auth, async (user) => {
+    currentUser = user;
+    if (!user) {
+      data = emptyData();
+      authScreen.hidden = false;
+      document.querySelector(".app-shell").hidden = true;
+      setAuthStatus("");
+      return;
+    }
+    setAuthStatus("Carregando seus dados...");
+    try {
+      await loadUserData(user);
+      if (currentUser?.uid !== user.uid) return;
+      document.getElementById("profile-email").textContent = user.email || "";
+      render();
+      authScreen.hidden = true;
+      document.querySelector(".app-shell").hidden = false;
+    } catch (error) {
+      console.error("Não foi possível carregar os dados do Firebase.", error);
+      authScreen.hidden = false;
+      document.querySelector(".app-shell").hidden = true;
+      setAuthStatus("Não foi possível carregar seus dados. Confira as regras do Firestore e atualize a página.");
+    }
+  });
 }
 
 function escapeHtml(value) {
@@ -240,7 +392,7 @@ function openPrintModal() {
   form.elements.name.focus();
 }
 
-document.addEventListener("click", (event) => {
+document.addEventListener("click", async (event) => {
   const target = event.target.closest("button");
   if (!target) return;
   if (target.dataset.view) navigate(target.dataset.view);
@@ -256,12 +408,14 @@ document.addEventListener("click", (event) => {
       ? `Excluir "${filament.name}" do estoque? Impressões já registradas serão mantidas.`
       : `Excluir "${filament.name}" do estoque?`;
     if (!window.confirm(message)) return;
+    const previousFilaments = data.filaments;
     data.filaments = data.filaments.filter((item) => item.id !== filament.id);
-    if (saveData()) { render(); showToast("Filamento removido do estoque."); }
+    if (await saveData()) { render(); showToast("Filamento removido do estoque."); }
+    else data.filaments = previousFilaments;
   }
 });
 
-document.getElementById("filament-form").addEventListener("submit", (event) => {
+document.getElementById("filament-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
@@ -277,14 +431,14 @@ document.getElementById("filament-form").addEventListener("submit", (event) => {
   };
   if (!filament.name || !filament.brand || filament.weightKg <= 0 || filament.price <= 0) return;
   data.filaments.push(filament);
-  if (saveData()) {
+  if (await saveData(form.querySelector('[type="submit"]'))) {
     render();
     document.getElementById("filament-modal").close();
     showToast("Filamento adicionado ao seu estoque.");
-  }
+  } else data.filaments.pop();
 });
 
-document.getElementById("settings-form").addEventListener("submit", (event) => {
+document.getElementById("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
@@ -294,16 +448,17 @@ document.getElementById("settings-form").addEventListener("submit", (event) => {
     showToast("Confira os parâmetros: margem menor que 100% e perdas até 100%.");
     return;
   }
+  const previousSettings = data.settings;
   data.settings = next;
-  if (saveData()) {
+  if (await saveData(form.querySelector('[type="submit"]'))) {
     render();
     showToast("Parâmetros salvos com sucesso.");
-  }
+  } else data.settings = previousSettings;
 });
 
 document.getElementById("print-form").addEventListener("input", updatePrintPreview);
 document.getElementById("print-form").addEventListener("change", updatePrintPreview);
-document.getElementById("print-form").addEventListener("submit", (event) => {
+document.getElementById("print-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
@@ -340,13 +495,17 @@ document.getElementById("print-form").addEventListener("submit", (event) => {
     profit: calculation.profit,
     billableGrams: calculation.billableGrams
   };
+  const previousRemainingKg = filament.remainingKg;
   filament.remainingKg = Math.max(0, Number(filament.remainingKg) - calculation.billableGrams / 1000);
   data.prints.push(print);
-  if (saveData()) {
+  if (await saveData(form.querySelector('[type="submit"]'))) {
     render();
     document.getElementById("print-modal").close();
     navigate("prints");
     showToast(`Impressão registrada. Preço sugerido: ${money(print.salePrice)}.`);
+  } else {
+    filament.remainingKg = previousRemainingKg;
+    data.prints.pop();
   }
 });
 
@@ -357,4 +516,3 @@ document.querySelectorAll("dialog").forEach((dialog) => {
 });
 
 setToday();
-render();

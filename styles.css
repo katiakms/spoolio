@@ -125,3 +125,18 @@ h1 { margin-bottom: 6px; font: 700 29px Manrope, sans-serif; letter-spacing: -.9
 .suggested-price strong { color: #2e69b0; }
 .profit-line strong { color: #477ab7; }
 @media (max-width: 400px) { .main-content { padding-right: 12px; padding-left: 12px; }.stats-grid { gap: 7px; }.stat-card { padding: 11px 10px; }.stat-top { font-size: 9px; }.stat-value { font-size: 18px; }.page-heading>.button { font-size: 9px; }.form-grid { grid-template-columns: 1fr; }.field-wide { grid-column: auto; }.modal { padding: 20px 16px; } }
+.auth-screen { display: grid; min-height: 100vh; place-items: center; padding: 24px; background: var(--canvas); }
+.auth-card { width: min(100%, 390px); padding: 34px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 12px 40px #17251d0d; }
+.auth-brand { margin-bottom: 30px; }
+.auth-card h1 { margin: 0 0 8px; font: 700 22px Manrope,sans-serif; }
+.auth-card p { margin: 0 0 22px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.auth-card code { color: var(--ink); }
+#auth-form .field { margin-top: 16px; }
+#auth-form .full-button { margin-top: 22px; }
+.auth-toggle { display: block; margin: 17px auto 0; padding: 5px; border: 0; background: transparent; color: var(--green-dark); font-size: 11px; font-weight: 700; }
+.auth-status { min-height: 18px; margin: 14px 0 0 !important; color: #a44c41 !important; font-size: 11px !important; }
+.profile-details { min-width: 0; }
+.profile-details small { overflow: hidden; max-width: 145px; text-overflow: ellipsis; white-space: nowrap; }
+.profile-menu { padding: 5px; border: 0; background: transparent; color: var(--muted); font-size: 10px; letter-spacing: 0; }
+.profile-menu:hover { color: var(--green-dark); }
+@media (max-width: 450px) { .auth-card { padding: 25px 20px; } }
