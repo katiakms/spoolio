@@ -66,7 +66,7 @@
 
       <section class="view active" id="view-overview">
         <div class="page-heading">
-          <div><p class="eyebrow">PAINEL DO ATELIÊ</p><h1>Bom trabalho<span class="heading-period">.</span></h1><p class="subtitle">Acompanhe seus materiais e mantenha cada impressão no azul.</p></div>
+          <div><p class="eyebrow">PAINEL DO ATELIÊ</p><h1>Bom trabalho<span class="heading-period">.</span></h1><p class="subtitle">Acompanhe seus materiais.</p></div>
           <button class="button button-outline" data-action="new-filament"><span class="plus">+</span> Adicionar filamento</button>
         </div>
         <div class="stats-grid">
@@ -124,6 +124,15 @@
           <button class="button button-primary" data-action="new-print"><span class="plus">+</span> Nova impressão</button>
         </div>
         <section class="panel full-panel"><div class="panel-heading"><div><h2>Histórico de impressões</h2><p>Os materiais são descontados do estoque ao registrar</p></div></div><div id="prints-table"></div></section>
+                <section class="panel full-panel printer-panel">
+                  <div class="panel-heading"><div><h2>Histórico da impressora</h2><p>Trabalhos lidos da sua K1C. Não altera o estoque.</p></div></div>
+                  <form class="printer-sync" id="printer-form">
+                    <label class="field"><span>Endereço da impressora</span><input name="address" type="text" inputmode="url" placeholder="Ex.: 192.168.0.50:4409" required></label>
+                    <button class="button button-primary" type="submit">Sincronizar com a impressora</button>
+                  </form>
+                  <p class="printer-status" id="printer-status" role="status" aria-live="polite"></p>
+                  <div id="printer-table"></div>
+                </section>
       </section>
 
       <section class="view" id="view-settings">

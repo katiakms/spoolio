@@ -11,7 +11,17 @@ const DEFAULTS = {
   margin: 40,
   wastePercent: 5
 };
-const emptyData = () => ({ filaments: [], prints: [], settings: { ...DEFAULTS } });
+const PRINTER_ADDRESS_KEY = "spoolio-printer-address";
+const JOB_STATUS = {
+  completed: "Concluída",
+  cancelled: "Cancelada",
+  error: "Erro",
+  in_progress: "Em andamento",
+  interrupted: "Interrompida",
+  klippy_shutdown: "Interrompida",
+  klippy_disconnect: "Interrompida"
+};
+const emptyData = () => ({ filaments: [], prints: [], printerJobs: [], settings: { ...DEFAULTS } });
 const cloneData = (value) => JSON.parse(JSON.stringify(value));
 const authScreen = document.getElementById("auth-screen");
 const authForm = document.getElementById("auth-form");
@@ -59,14 +69,16 @@ function friendlyAuthError(error) {
 
 async function loadUserData(user) {
   const userPath = ["users", user.uid];
-  const [filamentsSnapshot, printsSnapshot, settingsSnapshot] = await Promise.all([
+  const [filamentsSnapshot, printsSnapshot, jobsSnapshot, settingsSnapshot] = await Promise.all([
     getDocs(collection(db, ...userPath, "filaments")),
     getDocs(collection(db, ...userPath, "prints")),
+    getDocs(collection(db, ...userPath, "printerJobs")),
     getDoc(doc(db, ...userPath, "settings", "current"))
   ]);
   const loaded = {
     filaments: filamentsSnapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
     prints: printsSnapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
+    printerJobs: jobsSnapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
     settings: { ...DEFAULTS, ...(settingsSnapshot.exists() ? settingsSnapshot.data() : {}) }
   };
   data = loaded;
@@ -76,7 +88,7 @@ async function loadUserData(user) {
 async function persistSnapshot(uid, snapshot) {
   const previous = persistedByUser.get(uid) || emptyData();
   const operations = [];
-  for (const key of ["filaments", "prints"]) {
+  for (const key of ["filaments", "prints", "printerJobs"]) {
     const collectionRef = collection(db, "users", uid, key);
     const oldItems = new Map(previous[key].map((item) => [item.id, item]));
     const newItems = new Map(snapshot[key].map((item) => [item.id, item]));
@@ -292,8 +304,63 @@ function render() {
   document.getElementById("prints-table").innerHTML = data.prints.length
     ? `<table class="data-table"><thead><tr><th>PEÇA</th><th>DATA</th><th>MATERIAL</th><th>TEMPO</th><th>CUSTO</th><th>PREÇO SUGERIDO</th></tr></thead><tbody>${printRows(data.prints)}</tbody></table>`
     : renderEmpty("Seu histórico está vazio", "Registre uma impressão para ver custos e preços sugeridos.", "▧");
+  renderPrinterJobs();
   populateFilaments();
   populateSettings();
+}
+
+function renderPrinterJobs() {
+  const jobs = data.printerJobs.slice().sort((a, b) => b.startTime - a.startTime);
+  const rows = jobs.map((job) => {
+    const temps = [job.nozzleTemp, job.bedTemp].map((temp) => temp ? `${numberFormat.format(temp)} °C` : "—").join(" / ");
+    const used = job.grams === null ? "" : `≈ ${gramsLabel(job.grams)} · `;
+    return `<tr>
+      <td><strong>${escapeHtml(job.filename)}</strong></td>
+      <td>${escapeHtml(JOB_STATUS[job.status] || job.status)}</td>
+      <td>${dateFormat.format(new Date(job.startTime * 1000))}</td>
+      <td>${numberFormat.format(job.printSeconds / 60)} min</td>
+      <td>${used}${numberFormat.format(job.filamentMm / 1000)} m ${escapeHtml(job.filamentType)}</td>
+      <td>${temps}</td>
+    </tr>`;
+  }).join("");
+  document.getElementById("printer-table").innerHTML = jobs.length
+    ? `<table class="data-table"><thead><tr><th>ARQUIVO</th><th>STATUS</th><th>DATA</th><th>TEMPO</th><th>FILAMENTO</th><th>BICO / MESA</th></tr></thead><tbody>${rows}</tbody></table>`
+    : renderEmpty("Nada sincronizado ainda", "Informe o endereço da impressora e sincronize.", "▧");
+}
+
+function toPrinterJob(job) {
+  const metadata = job.metadata || {};
+  const filamentMm = Number(job.filament_used) || 0;
+  const totalMm = Number(metadata.filament_total) || 0;
+  const totalGrams = Number(metadata.filament_weight_total) || 0;
+  return {
+    // job_id restarts if the printer history is cleared, so it is not unique on its own.
+    id: `${Math.round(job.start_time)}-${job.job_id}`,
+    filename: String(job.filename || ""),
+    status: String(job.status || ""),
+    startTime: Number(job.start_time) || 0,
+    printSeconds: Number(job.print_duration) || 0,
+    filamentMm,
+    grams: totalMm > 0 && totalGrams > 0 ? filamentMm * totalGrams / totalMm : null,
+    filamentType: String(metadata.filament_type || ""),
+    nozzleTemp: Number(metadata.first_layer_extr_temp) || 0,
+    bedTemp: Number(metadata.first_layer_bed_temp) || 0
+  };
+}
+
+async function fetchPrinterJobs(origin) {
+  const jobs = [];
+  const pageSize = 100;
+  for (let start = 0; ; start += pageSize) {
+    const options = { signal: AbortSignal.timeout(30000) };
+    // Lets Chrome/Edge ask for local network access instead of blocking HTTP from an HTTPS page.
+    if (location.protocol === "https:") options.targetAddressSpace = "local";
+    const response = await fetch(`${origin}/server/history/list?limit=${pageSize}&start=${start}&order=desc`, options);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const page = (await response.json()).result.jobs;
+    jobs.push(...page.map(toPrinterJob));
+    if (page.length < pageSize) return jobs;
+  }
 }
 
 function navigate(view) {
@@ -513,6 +580,44 @@ document.getElementById("print-form").addEventListener("submit", async (event) =
   } else {
     filament.remainingKg = previousRemainingKg;
     data.prints.pop();
+  }
+});
+
+const printerForm = document.getElementById("printer-form");
+printerForm.elements.address.value = localStorage.getItem(PRINTER_ADDRESS_KEY) || "";
+printerForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const address = printerForm.elements.address.value.trim();
+  const status = document.getElementById("printer-status");
+  const button = printerForm.querySelector('[type="submit"]');
+  const uid = currentUser?.uid;
+  let origin;
+  try {
+    origin = new URL(/^https?:\/\//i.test(address) ? address : `http://${address}`).origin;
+  } catch {
+    status.textContent = "Endereço inválido.";
+    return;
+  }
+  button.disabled = true;
+  status.textContent = "Lendo a impressora...";
+  try {
+    const jobs = await fetchPrinterJobs(origin);
+    if (currentUser?.uid !== uid) return;
+    localStorage.setItem(PRINTER_ADDRESS_KEY, origin);
+    const previousJobs = data.printerJobs;
+    data.printerJobs = [...new Map([...previousJobs, ...jobs].map((job) => [job.id, job])).values()];
+    if (await saveData()) {
+      renderPrinterJobs();
+      status.textContent = `Sincronizado: ${jobs.length} ${jobs.length === 1 ? "trabalho" : "trabalhos"} na impressora.`;
+    } else {
+      data.printerJobs = previousJobs;
+      status.textContent = "Li a impressora, mas não consegui salvar no Firebase.";
+    }
+  } catch (error) {
+    console.error("Não foi possível ler a impressora.", error);
+    status.textContent = `Não consegui acessar a impressora. Confira se ela está ligada e na mesma rede, se o navegador tem permissão para a rede local e se o moonraker.conf libera ${location.origin}.`;
+  } finally {
+    button.disabled = false;
   }
 });
 

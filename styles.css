@@ -141,3 +141,7 @@ h1 { margin-bottom: 6px; font: 700 29px Manrope, sans-serif; letter-spacing: -.9
 .profile-menu { padding: 5px; border: 0; background: transparent; color: var(--muted); font-size: 10px; letter-spacing: 0; }
 .profile-menu:hover { color: var(--green-dark); }
 @media (max-width: 450px) { .auth-card { padding: 25px 20px; } }
+.printer-panel { margin-top: 18px; overflow-x: auto; }
+.printer-sync { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.printer-sync .field { flex: 1 1 220px; }
+.printer-status { min-height: 16px; color: var(--muted); font-size: 11px; line-height: 1.5; }
