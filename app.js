@@ -11,7 +11,6 @@ const DEFAULTS = {
   margin: 40,
   wastePercent: 5
 };
-const PRINTER_ADDRESS_KEY = "spoolio-printer-address";
 const JOB_STATUS = {
   completed: "Concluída",
   cancelled: "Cancelada",
@@ -21,7 +20,7 @@ const JOB_STATUS = {
   klippy_shutdown: "Interrompida",
   klippy_disconnect: "Interrompida"
 };
-const emptyData = () => ({ filaments: [], prints: [], printerJobs: [], settings: { ...DEFAULTS } });
+const emptyData = () => ({ filaments: [], prints: [], printerJobs: [], printerAddress: "", settings: { ...DEFAULTS } });
 const cloneData = (value) => JSON.parse(JSON.stringify(value));
 const authScreen = document.getElementById("auth-screen");
 const authForm = document.getElementById("auth-form");
@@ -69,16 +68,18 @@ function friendlyAuthError(error) {
 
 async function loadUserData(user) {
   const userPath = ["users", user.uid];
-  const [filamentsSnapshot, printsSnapshot, jobsSnapshot, settingsSnapshot] = await Promise.all([
+  const [filamentsSnapshot, printsSnapshot, jobsSnapshot, settingsSnapshot, printerSnapshot] = await Promise.all([
     getDocs(collection(db, ...userPath, "filaments")),
     getDocs(collection(db, ...userPath, "prints")),
     getDocs(collection(db, ...userPath, "printerJobs")),
-    getDoc(doc(db, ...userPath, "settings", "current"))
+    getDoc(doc(db, ...userPath, "settings", "current")),
+    getDoc(doc(db, ...userPath, "settings", "printer"))
   ]);
   const loaded = {
     filaments: filamentsSnapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
     prints: printsSnapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
     printerJobs: jobsSnapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
+    printerAddress: printerSnapshot.exists() ? printerSnapshot.data().address : "",
     settings: { ...DEFAULTS, ...(settingsSnapshot.exists() ? settingsSnapshot.data() : {}) }
   };
   data = loaded;
@@ -103,6 +104,9 @@ async function persistSnapshot(uid, snapshot) {
   }
   if (JSON.stringify(snapshot.settings) !== JSON.stringify(previous.settings)) {
     operations.push({ ref: doc(db, "users", uid, "settings", "current"), value: snapshot.settings });
+  }
+  if (snapshot.printerAddress !== previous.printerAddress) {
+    operations.push({ ref: doc(db, "users", uid, "settings", "printer"), value: { address: snapshot.printerAddress } });
   }
   for (let index = 0; index < operations.length; index += 450) {
     const batch = writeBatch(db);
@@ -301,6 +305,7 @@ function render() {
     ? `<table class="data-table"><thead><tr><th>PEÇA</th><th>DATA</th><th>MATERIAL</th><th>TEMPO</th><th>CUSTO</th><th>PREÇO SUGERIDO</th></tr></thead><tbody>${printRows(data.prints)}</tbody></table>`
     : renderEmpty("Seu histórico está vazio", "Registre uma impressão para ver custos e preços sugeridos.", "▧");
   renderPrinterJobs();
+  document.getElementById("printer-form").elements.address.value = data.printerAddress;
   populateFilaments();
   populateSettings();
 }
@@ -584,7 +589,6 @@ document.getElementById("print-form").addEventListener("submit", async (event) =
 });
 
 const printerForm = document.getElementById("printer-form");
-printerForm.elements.address.value = localStorage.getItem(PRINTER_ADDRESS_KEY) || "";
 printerForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const address = printerForm.elements.address.value.trim();
@@ -603,14 +607,16 @@ printerForm.addEventListener("submit", async (event) => {
   try {
     const jobs = await fetchPrinterJobs(origin);
     if (currentUser?.uid !== uid) return;
-    localStorage.setItem(PRINTER_ADDRESS_KEY, origin);
+    const previousAddress = data.printerAddress;
     const previousJobs = data.printerJobs;
+    data.printerAddress = origin;
     data.printerJobs = [...new Map([...previousJobs, ...jobs].map((job) => [job.id, job])).values()];
     if (await saveData()) {
       renderPrinterJobs();
       status.textContent = `Sincronizado: ${jobs.length} ${jobs.length === 1 ? "trabalho" : "trabalhos"} na impressora.`;
     } else {
       data.printerJobs = previousJobs;
+      data.printerAddress = previousAddress;
       status.textContent = "Li a impressora, mas não consegui salvar no Firebase.";
     }
   } catch (error) {
