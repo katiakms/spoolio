@@ -145,3 +145,15 @@ h1 { margin-bottom: 6px; font: 700 29px Manrope, sans-serif; letter-spacing: -.9
 .printer-sync { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .printer-sync .field { flex: 1 1 220px; }
 .printer-status { min-height: 16px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.printer-connection, .printer-live { margin-bottom: 18px; }
+.printer-metrics, .printer-readings { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 10px; }
+.printer-metrics { margin: 15px 0; }
+.printer-reading { min-width: 0; padding: 13px; border-radius: 8px; background: #f7f9fc; }
+.printer-reading span, .printer-reading strong { display: block; overflow-wrap: anywhere; }
+.printer-reading span { color: #78827b; font-size: 10px; }
+.printer-reading strong { margin-top: 7px; color: #39453d; font-size: 13px; }
+.printer-sensors-title { margin: 20px 0 10px; font: 700 12px Manrope,sans-serif; }
+.sale-check { display: flex; align-items: center; gap: 8px; color: #59645d; font-size: 11px; font-weight: 600; }
+.sale-check input { margin: 0; }
+.print-edit-note { margin: 0; color: #858e87; font-size: 10px; line-height: 1.5; }
+.table-actions { white-space: nowrap; }

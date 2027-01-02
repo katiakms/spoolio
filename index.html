@@ -44,6 +44,7 @@
         <button class="nav-link active" data-view="overview"><span class="nav-icon">⌂</span> Visão geral</button>
         <button class="nav-link" data-view="filaments"><span class="nav-icon spool-icon">◉</span> Filamentos <span class="nav-count" id="nav-filament-count">0</span></button>
         <button class="nav-link" data-view="prints"><span class="nav-icon">▧</span> Impressões</button>
+        <button class="nav-link" data-view="printer"><span class="nav-icon">▣</span> Impressora</button>
       </nav>
       <div class="sidebar-bottom">
         <button class="nav-link settings-link" data-view="settings"><span class="nav-icon">⚙</span> Parâmetros</button>
@@ -80,9 +81,9 @@
             <div class="stat-foot">No seu histórico</div>
           </article>
           <article class="stat-card">
-            <div class="stat-top"><span>Faturamento estimado</span><span class="stat-icon peach">↗</span></div>
+            <div class="stat-top"><span>Faturamento real</span><span class="stat-icon peach">↗</span></div>
             <div class="stat-value" id="stat-revenue">R$ 0,00</div>
-            <div class="stat-foot">Soma dos preços sugeridos</div>
+            <div class="stat-foot">Valores cobrados nas peças vendidas</div>
           </article>
           <article class="stat-card">
             <div class="stat-top"><span>Custo de produção</span><span class="stat-icon blue">⌁</span></div>
@@ -122,16 +123,32 @@
           <div><p class="eyebrow">PRODUÇÃO</p><h1>Impressões<span class="heading-period">.</span></h1><p class="subtitle">Seu histórico de custos, margens e preços de venda.</p></div>
           <button class="button button-primary" data-action="new-print"><span class="plus">+</span> Nova impressão</button>
         </div>
-        <section class="panel full-panel"><div class="panel-heading"><div><h2>Histórico de impressões</h2><p>Os materiais são descontados do estoque ao registrar</p></div></div><div id="prints-table"></div></section>
-                <section class="panel full-panel printer-panel">
-                  <div class="panel-heading"><div><h2>Histórico da impressora</h2><p>Trabalhos lidos da sua K1C. Não altera o estoque.</p></div></div>
-                  <form class="printer-sync" id="printer-form">
-                    <label class="field"><span>Endereço da impressora</span><input name="address" type="text" inputmode="url" placeholder="Ex.: 192.168.0.50:4409" required></label>
-                    <button class="button button-primary" type="submit">Sincronizar com a impressora</button>
-                  </form>
-                  <p class="printer-status" id="printer-status" role="status" aria-live="polite"></p>
-                  <div id="printer-table"></div>
-                </section>
+        <section class="panel full-panel"><div class="panel-heading"><div><h2>Histórico de impressões</h2><p>O material é descontado do estoque. Registros antigos só entram no faturamento após marcar a venda e informar o valor cobrado.</p></div></div><div id="prints-table"></div></section>
+      </section>
+
+      <section class="view" id="view-printer">
+        <div class="page-heading">
+          <div><p class="eyebrow">MONITORAMENTO</p><h1>Sua impressora<span class="heading-period">.</span></h1><p class="subtitle">Acompanhe sua K1C e os dados disponíveis no Moonraker.</p></div>
+        </div>
+        <section class="panel printer-connection">
+          <div class="panel-heading"><div><h2>Conexão e histórico</h2><p>Conecte para ver os dados ao vivo; sincronize o histórico separadamente. O painel atualiza a cada 5 segundos enquanto estiver aberto.</p></div></div>
+          <form class="printer-sync" id="printer-form">
+            <label class="field"><span>Endereço do Moonraker</span><input name="address" type="text" inputmode="url" placeholder="Ex.: 192.168.0.50:4409" required></label>
+            <button class="button button-primary" type="submit" name="action" value="connect">Conectar</button>
+            <button class="button button-outline" type="submit" name="action" value="history">Sincronizar histórico</button>
+          </form>
+          <p class="printer-status" id="printer-status" role="status" aria-live="polite"></p>
+        </section>
+        <section class="panel printer-live">
+          <div class="panel-heading"><div><h2>Agora na impressora</h2><p>Leituras atuais, conforme os sensores disponibilizados pelo firmware.</p></div></div>
+          <p class="printer-status" id="printer-live-status" role="status"></p>
+          <div id="printer-live-data"></div>
+        </section>
+        <section class="panel printer-panel">
+          <div class="panel-heading"><div><h2>Histórico da impressora</h2><p>Trabalhos sincronizados e mantidos na sua conta. Não alteram o estoque.</p></div></div>
+          <div id="printer-summary"></div>
+          <div id="printer-table"></div>
+        </section>
       </section>
 
       <section class="view" id="view-settings">
@@ -157,7 +174,7 @@
 
   <dialog class="modal" id="filament-modal">
     <form id="filament-form">
-      <div class="modal-heading"><div><p class="eyebrow">NOVO MATERIAL</p><h2>Adicionar filamento</h2><p>Cadastre o rolo e acompanhe quanto ainda resta.</p></div><button class="close-button" type="button" data-close aria-label="Fechar">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">MATERIAL</p><h2 id="filament-modal-title">Adicionar filamento</h2><p>Cadastre o rolo e acompanhe quanto ainda resta.</p></div><button class="close-button" type="button" data-close aria-label="Fechar">×</button></div>
       <div class="form-grid">
         <label class="field"><span>Tipo</span><select name="type" required><option value="">Selecione o tipo</option><option>PLA</option><option>PLA+</option><option>PETG</option><option>ABS</option><option>ASA</option><option>TPU</option><option>Nylon</option><option>PC</option><option>Outro</option></select></label>
         <label class="field"><span>Cor</span><input name="color" type="text" placeholder="Ex.: Branco fosco" maxlength="40" required></label>
@@ -165,6 +182,7 @@
         <label class="field"><span>Data da compra (opcional)</span><input name="date" type="date"></label>
         <label class="field"><span>Peso do rolo</span><div class="input-affix"><input name="weight" type="number" min="0.01" step="0.01" placeholder="1" required><span>kg</span></div></label>
         <label class="field"><span>Preço pago pelo rolo</span><div class="input-affix"><span>R$</span><input name="price" type="number" min="0.01" step="0.01" placeholder="89,90" required></div></label>
+        <label class="field field-wide" id="filament-remaining-field" hidden><span>Estoque restante</span><div class="input-affix"><input name="remaining" type="number" min="0" step="any"><span>kg</span></div><small>Ajuste manualmente apenas para corrigir o estoque atual.</small></label>
                 <label class="field field-wide"><span>Obs (opcional)</span><input name="notes" type="text" placeholder="Ex.: Fast PLA" maxlength="80"></label>
       </div>
       <div class="modal-hint"><span>✳</span> O custo por grama é calculado automaticamente a partir do peso e do valor pagos.</div>
@@ -174,14 +192,18 @@
 
   <dialog class="modal print-modal" id="print-modal">
     <form id="print-form">
-      <div class="modal-heading"><div><p class="eyebrow">CUSTO & PREÇO</p><h2>Nova impressão</h2><p>Preencha os detalhes para calcular o valor ideal.</p></div><button class="close-button" type="button" data-close aria-label="Fechar">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">CUSTO & PREÇO</p><h2 id="print-modal-title">Nova impressão</h2><p>Preencha os detalhes para calcular o valor ideal.</p></div><button class="close-button" type="button" data-close aria-label="Fechar">×</button></div>
       <div class="form-grid">
         <label class="field field-wide"><span>Nome da peça</span><input name="name" type="text" placeholder="Ex.: Suporte de fone" maxlength="60" required></label>
+        <label class="field field-wide"><span>Data da impressão</span><input name="date" type="date" required></label>
         <label class="field field-wide"><span>Filamento</span><select name="filamentId" id="print-filament" required></select></label>
+        <p class="field-wide print-edit-note" id="print-edit-note" hidden></p>
         <label class="field"><span>Material usado</span><div class="input-affix"><input name="grams" type="number" min="0.1" step="0.1" placeholder="45" required><span>g</span></div></label>
         <label class="field"><span>Tempo de impressão</span><div class="input-affix"><input name="hours" type="number" min="0.01" step="0.01" placeholder="3.5" required><span>horas</span></div></label>
         <label class="field"><span>Embalagem</span><div class="input-affix"><span>R$</span><input name="packaging" type="number" min="0" step="0.01" required></div></label>
         <label class="field"><span>Margem de lucro</span><div class="input-affix"><input name="margin" type="number" min="0" max="99.99" step="0.1" required><span>%</span></div></label>
+        <label class="sale-check field-wide"><input name="sold" type="checkbox"> Peça vendida</label>
+        <label class="field field-wide" id="sold-price-field" hidden><span>Valor cobrado</span><div class="input-affix"><span>R$</span><input name="soldPrice" type="number" min="0" step="0.01"></div></label>
       </div>
       <div class="cost-breakdown" id="cost-breakdown">
         <div class="breakdown-heading"><span>ESTIMATIVA DE CUSTOS</span><span id="live-cost">Preencha os dados</span></div>
