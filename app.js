@@ -2,7 +2,7 @@ import { createUserWithEmailAndPassword, getAuth, onAuthStateChanged, signInWith
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { collection, doc, getDoc, getDocs, getFirestore, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import firebaseConfig from "./firebase-config.js";
-import { printerObjectNames, printerReadings, summarizePrinterJobs } from "./printer-dashboard.mjs";
+import { fetchPrinterFiles, printerObjectNames, printerReadings, summarizePrinterJobs } from "./printer-dashboard.mjs";
 import { adjustPrintStock, salesTotal } from "./print-records.mjs";
 
 const DEFAULTS = {
@@ -39,6 +39,7 @@ let editingPrintId = null;
 let recordMutationPending = false;
 let printerMonitorTimer;
 let printerMonitorGeneration = 0;
+let printerFilesGeneration = 0;
 const persistedByUser = new Map();
 const saveQueues = new Map();
 let toastTimer;
@@ -201,10 +202,13 @@ if (auth) {
     currentUser = user;
     if (!user) {
       stopPrinterMonitoring();
+      stopPrinterFiles();
       data = emptyData();
       document.getElementById("printer-live-data").innerHTML = "";
       document.getElementById("printer-live-status").textContent = "";
       document.getElementById("printer-status").textContent = "";
+      document.getElementById("printer-files-table").innerHTML = "";
+      document.getElementById("printer-files-status").textContent = "";
       authScreen.hidden = false;
       document.querySelector(".app-shell").hidden = true;
       setAuthStatus("");
@@ -220,6 +224,7 @@ if (auth) {
       authScreen.hidden = true;
       document.querySelector(".app-shell").hidden = false;
       startPrinterMonitoring();
+      loadPrinterFiles();
     } catch (error) {
       console.error("Não foi possível carregar os dados do Firebase.", error);
       authScreen.hidden = false;
@@ -392,6 +397,69 @@ async function fetchPrinterResult(url) {
   return body.result;
 }
 
+function renderPrinterFiles(files) {
+  const rows = files.map((file) => {
+    const metadata = file.metadata || {};
+    const seconds = Number.isFinite(metadata.estimated_time) && metadata.estimated_time >= 0 ? Math.round(metadata.estimated_time) : null;
+    const durationParts = seconds === null ? [] : [
+      Math.floor(seconds / 3600) ? `${Math.floor(seconds / 3600)} h` : "",
+      Math.floor(seconds % 3600 / 60) ? `${Math.floor(seconds % 3600 / 60)} min` : "",
+      seconds % 60 ? `${seconds % 60} s` : ""
+    ].filter(Boolean);
+    const duration = seconds === null ? "—" : durationParts.join(" ") || "0 s";
+    const length = metadata.filament_total;
+    const weight = metadata.filament_weight_total;
+    const parts = [];
+    if (Number.isFinite(length) && length >= 0) parts.push(length >= 1000 ? `${numberFormat.format(length / 1000)} m` : `${numberFormat.format(length)} mm`);
+    if (Number.isFinite(weight) && weight >= 0) parts.push(gramsLabel(weight));
+    if (typeof metadata.filament_type === "string" && metadata.filament_type) parts.push(metadata.filament_type);
+    const modified = Number.isFinite(file.modified) ? new Date(file.modified * 1000) : null;
+    const date = modified && !Number.isNaN(modified.getTime()) ? dateFormat.format(modified) : "—";
+    return `<tr><td><strong>${escapeHtml(file.path)}</strong></td><td>${date}</td><td>${duration}</td><td>${escapeHtml(parts.join(" · ") || "—")}</td></tr>`;
+  }).join("");
+  document.getElementById("printer-files-table").innerHTML = files.length
+    ? `<table class="data-table"><thead><tr><th>ARQUIVO</th><th>MODIFICADO</th><th>TEMPO ESTIMADO</th><th>MATERIAL ESTIMADO</th></tr></thead><tbody>${rows}</tbody></table>`
+    : renderEmpty("Nenhum arquivo encontrado", "Não há arquivos G-code disponíveis na impressora.", "▧");
+}
+
+function stopPrinterFiles() {
+  printerFilesGeneration += 1;
+}
+
+async function loadPrinterFiles() {
+  stopPrinterFiles();
+  if (!currentUser || !document.getElementById("view-printer").classList.contains("active")) return;
+  const status = document.getElementById("printer-files-status");
+  const table = document.getElementById("printer-files-table");
+  table.innerHTML = "";
+  if (!data.printerAddress) {
+    status.textContent = "Conecte a impressora para consultar seus arquivos.";
+    return;
+  }
+  const generation = printerFilesGeneration;
+  const uid = currentUser.uid;
+  const isCurrent = () => generation === printerFilesGeneration && currentUser?.uid === uid;
+  status.textContent = "Buscando arquivos da impressora...";
+  try {
+    const result = await fetchPrinterFiles(data.printerAddress, fetchPrinterResult, (files) => {
+      renderPrinterFiles(files);
+      status.textContent = `Encontrados ${files.length} arquivos. Buscando estimativas de tempo e material...`;
+    }, isCurrent);
+    if (!isCurrent()) return;
+    renderPrinterFiles(result.files);
+    status.textContent = result.failed
+      ? `${result.files.length} arquivos encontrados; não foi possível ler os detalhes de ${result.failed}.`
+      : `${result.files.length} ${result.files.length === 1 ? "arquivo encontrado" : "arquivos encontrados"}.`;
+  } catch (error) {
+    if (!isCurrent()) return;
+    console.error("Não foi possível ler os arquivos da impressora.", error);
+    table.innerHTML = "";
+    status.textContent = "Não consegui buscar os arquivos. Verifique a conexão e se o Moonraker permite acesso aos arquivos G-code.";
+  }
+}
+
+document.getElementById("printer-files-refresh").addEventListener("click", loadPrinterFiles);
+
 function renderPrinterLive(status) {
   const stats = status.print_stats || {};
   const webhooks = status.webhooks || {};
@@ -479,6 +547,8 @@ function navigate(view) {
   document.querySelectorAll(".nav-link[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
   document.getElementById("breadcrumb-current").textContent = titles[view] || titles.overview;
   startPrinterMonitoring();
+  if (view === "printer") loadPrinterFiles();
+  else stopPrinterFiles();
 }
 
 function populateSettings() {
@@ -870,6 +940,7 @@ printerForm.addEventListener("submit", async (event) => {
       renderPrinterJobs();
       status.textContent = jobs ? `Sincronizado: ${jobs.length} ${jobs.length === 1 ? "trabalho" : "trabalhos"} na impressora.` : "Conexão salva. Você já pode acompanhar os dados ao vivo.";
       startPrinterMonitoring();
+      loadPrinterFiles();
     } else {
       data.printerJobs = previousJobs;
       data.printerAddress = previousAddress;

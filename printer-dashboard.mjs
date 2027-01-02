@@ -14,6 +14,34 @@ export function summarizePrinterJobs(jobs) {
   };
 }
 
+export async function fetchPrinterFiles(origin, fetchResult, onList, isCurrent) {
+  const result = await fetchResult(`${origin}/server/files/list?root=gcodes`);
+  if (!Array.isArray(result) || result.some((file) => !file || typeof file.path !== "string" || !file.path)) {
+    throw new Error("Lista de arquivos inválida retornada pelo Moonraker.");
+  }
+  const files = result.map((file) => ({ ...file, metadata: null }));
+  files.sort((a, b) => (Number(b.modified) || 0) - (Number(a.modified) || 0));
+  if (!isCurrent()) return { files, failed: 0 };
+  onList(files);
+  let next = 0;
+  let failed = 0;
+  async function loadMetadata() {
+    while (next < files.length && isCurrent()) {
+      const file = files[next++];
+      try {
+        const metadata = await fetchResult(`${origin}/server/files/metadata?filename=${encodeURIComponent(file.path)}`);
+        if (!metadata || Array.isArray(metadata) || typeof metadata !== "object") throw new Error("Metadados inválidos.");
+        file.metadata = metadata;
+      } catch (error) {
+        failed += 1;
+        console.error("Não foi possível ler os metadados de um arquivo.", error);
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, files.length) }, loadMetadata));
+  return { files, failed };
+}
+
 export function printerReadings(status) {
   const readings = [];
   for (const [name, object] of Object.entries(status)) {
